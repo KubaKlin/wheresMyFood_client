@@ -52,6 +52,7 @@ describe('The OrderStatus page', () => {
     (useOrderStatus as unknown as ReturnType<typeof vi.fn>).mockReturnValue({
       order: null,
       loading: true,
+      error: null,
       notFound: false,
       handleRetry: vi.fn(),
     });
@@ -66,6 +67,7 @@ describe('The OrderStatus page', () => {
     (useOrderStatus as unknown as ReturnType<typeof vi.fn>).mockReturnValue({
       order: null,
       loading: false,
+      error: null,
       notFound: true,
       handleRetry,
     });
@@ -82,10 +84,33 @@ describe('The OrderStatus page', () => {
     expect(handleRetry).toHaveBeenCalledTimes(1);
   });
 
+  it('shows error and allows retry on non-404 failures', async () => {
+    const handleRetry = vi.fn();
+    (useOrderStatus as unknown as ReturnType<typeof vi.fn>).mockReturnValue({
+      order: null,
+      loading: false,
+      error: 'Request failed',
+      notFound: false,
+      handleRetry,
+    });
+
+    renderWithRoute('/o/9');
+
+    expect(screen.getByText(/request failed/i)).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.click(
+      screen.getByRole('button', { name: /retry loading order status/i }),
+    );
+
+    expect(handleRetry).toHaveBeenCalledTimes(1);
+  });
+
   it('it renders order content, READY banner, and items quantities', () => {
     (useOrderStatus as unknown as ReturnType<typeof vi.fn>).mockReturnValue({
       order: makeOrder({ status: 'READY_TO_TAKE', name: undefined }),
       loading: false,
+      error: null,
       notFound: false,
       handleRetry: vi.fn(),
     });

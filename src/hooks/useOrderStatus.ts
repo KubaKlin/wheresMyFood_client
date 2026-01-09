@@ -71,6 +71,8 @@ export const useOrderStatus = (
 
   useEffect(() => {
     if (!orderId) {
+      setError('Order ID is missing');
+      setLoading(false);
       return;
     }
 
