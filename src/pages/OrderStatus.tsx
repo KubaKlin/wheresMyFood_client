@@ -7,7 +7,8 @@ import OrderStatusContent from '../components/orderStatus/OrderStatusContent';
 
 const OrderStatus = () => {
   const { orderId } = useParams<{ orderId: string }>();
-  const { order, loading, error, notFound, handleRetry } = useOrderStatus(orderId);
+  const { order, loading, error, notFound, canRetry, handleRetry } =
+    useOrderStatus(orderId);
 
   if (loading && !order) {
     return (
@@ -20,7 +21,10 @@ const OrderStatus = () => {
   if (notFound) {
     return (
       <Container maxWidth="sm">
-        <OrderStatusError message="Order not found" onRetry={handleRetry} />
+        <OrderStatusError
+          message="Order not found"
+          onRetry={canRetry ? handleRetry : undefined}
+        />
       </Container>
     );
   }
@@ -30,7 +34,7 @@ const OrderStatus = () => {
       <Container maxWidth="sm">
         <OrderStatusError
           message={error ?? 'Failed to load order status'}
-          onRetry={handleRetry}
+          onRetry={canRetry ? handleRetry : undefined}
         />
       </Container>
     );

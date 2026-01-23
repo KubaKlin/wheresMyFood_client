@@ -1,4 +1,5 @@
 import { useCallback, useMemo } from 'react';
+import { skipToken } from '@reduxjs/toolkit/query';
 import type { FetchBaseQueryError } from '@reduxjs/toolkit/query';
 import { useGetPublicOrderStatusQuery } from '../store/api/publicApi';
 import type { PublicOrderStatusResponse } from '../types';
@@ -10,6 +11,7 @@ type UseOrderStatusReturn = {
   loading: boolean;
   error: string | null;
   notFound: boolean;
+  canRetry: boolean;
   handleRetry: () => void;
 };
 
@@ -80,14 +82,14 @@ export const useOrderStatus = (
   }, [orderId]);
 
   const shouldSkipQuery = parsedOrderId.value === null;
+  const queryArg = shouldSkipQuery ? skipToken : parsedOrderId.value;
 
   const {
     data,
     error: queryError,
     isLoading,
     refetch,
-  } = useGetPublicOrderStatusQuery(parsedOrderId.value ?? 0, {
-    skip: shouldSkipQuery,
+  } = useGetPublicOrderStatusQuery(queryArg, {
     pollingInterval: POLLING_INTERVAL,
     refetchOnFocus: true,
     refetchOnReconnect: true,
@@ -118,6 +120,7 @@ export const useOrderStatus = (
     loading: shouldSkipQuery ? false : isLoading,
     error,
     notFound,
+    canRetry: !shouldSkipQuery,
     handleRetry,
   };
 };

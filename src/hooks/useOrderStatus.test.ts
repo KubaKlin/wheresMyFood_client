@@ -49,12 +49,12 @@ describe('The useOrderStatus', () => {
       9,
       expect.objectContaining({
         pollingInterval: 10_000,
-        skip: false,
       }),
     );
     expect(result.current.order?.id).toBe(9);
     expect(result.current.loading).toBe(false);
     expect(result.current.notFound).toBe(false);
+    expect(result.current.canRetry).toBe(true);
   });
 
   it('it sets notFound=true when RTKQ returns 404', () => {
@@ -73,6 +73,7 @@ describe('The useOrderStatus', () => {
     expect(result.current.order).toBeNull();
     expect(result.current.loading).toBe(false);
     expect(result.current.error).toBe('Order not found');
+    expect(result.current.canRetry).toBe(true);
   });
 
   it('it enables polling every 10s via RTKQ option', () => {
@@ -125,8 +126,10 @@ describe('The useOrderStatus', () => {
 
     const missing = renderHook(() => useOrderStatus(undefined));
     expect(missing.result.current.error).toBe('Order ID is missing');
+    expect(missing.result.current.canRetry).toBe(false);
 
     const invalid = renderHook(() => useOrderStatus('abc'));
     expect(invalid.result.current.error).toBe('Invalid order ID');
+    expect(invalid.result.current.canRetry).toBe(false);
   });
 });
