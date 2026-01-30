@@ -54,6 +54,7 @@ describe('The OrderStatus page', () => {
       loading: true,
       error: null,
       notFound: false,
+      canRetry: true,
       handleRetry: vi.fn(),
     });
 
@@ -69,6 +70,7 @@ describe('The OrderStatus page', () => {
       loading: false,
       error: null,
       notFound: true,
+      canRetry: true,
       handleRetry,
     });
 
@@ -91,6 +93,7 @@ describe('The OrderStatus page', () => {
       loading: false,
       error: 'Request failed',
       notFound: false,
+      canRetry: true,
       handleRetry,
     });
 
@@ -112,6 +115,7 @@ describe('The OrderStatus page', () => {
       loading: false,
       error: null,
       notFound: false,
+      canRetry: true,
       handleRetry: vi.fn(),
     });
 

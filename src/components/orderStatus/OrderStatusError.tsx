@@ -3,22 +3,25 @@ import ErrorAlert from '../common/ErrorAlert';
 
 type OrderStatusErrorProps = {
   message: string;
-  onRetry: () => void;
+  onRetry?: () => void;
 };
 
 const OrderStatusError = ({ message, onRetry }: OrderStatusErrorProps) => {
   return (
     <Box mt={4}>
       <ErrorAlert message={message} />
-      <Button
-        variant="contained"
-        onClick={onRetry}
-        fullWidth
-        sx={{ mt: 2 }}
-        aria-label="Retry loading order status"
-      >
-        Retry
-      </Button>
+      {onRetry && (
+        <Button
+          type="button"
+          variant="contained"
+          onClick={onRetry}
+          fullWidth
+          sx={{ mt: 2 }}
+          aria-label="Retry loading order status"
+        >
+          Retry
+        </Button>
+      )}
     </Box>
   );
 };

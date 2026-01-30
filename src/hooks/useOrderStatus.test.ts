@@ -1,13 +1,13 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useOrderStatus } from './useOrderStatus';
 import type { PublicOrderStatusResponse } from '../types';
 
-vi.mock('../api/public', () => ({
-  getPublicOrderStatus: vi.fn(),
+vi.mock('../store/api/publicApi', () => ({
+  useGetPublicOrderStatusQuery: vi.fn(),
 }));
 
-const { getPublicOrderStatus } = await import('../api/public');
+const { useGetPublicOrderStatusQuery } = await import('../store/api/publicApi');
 
 const makeOrder = (
   overrides: Partial<PublicOrderStatusResponse> = {},
@@ -32,99 +32,104 @@ describe('The useOrderStatus', () => {
     vi.clearAllMocks();
   });
 
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it('it fetches order on mount and sets loading=false', async () => {
-    vi.useFakeTimers();
+  it('it calls RTKQ query with pollingInterval=10s and returns data', () => {
+    const refetch = vi.fn();
     (
-      getPublicOrderStatus as unknown as ReturnType<typeof vi.fn>
-    ).mockResolvedValue(makeOrder());
+      useGetPublicOrderStatusQuery as unknown as ReturnType<typeof vi.fn>
+    ).mockReturnValue({
+      data: makeOrder(),
+      error: undefined,
+      isLoading: false,
+      refetch,
+    });
 
     const { result } = renderHook(() => useOrderStatus('9'));
 
-    expect(result.current.loading).toBe(true);
-
-    await act(async () => {
-      // initial fetch is async, but we must NOT run all timers because setInterval repeats
-      await Promise.resolve();
-    });
-
-    expect(getPublicOrderStatus).toHaveBeenCalledWith(9);
+    expect(useGetPublicOrderStatusQuery).toHaveBeenCalledWith(
+      9,
+      expect.objectContaining({
+        pollingInterval: 10_000,
+      }),
+    );
     expect(result.current.order?.id).toBe(9);
     expect(result.current.loading).toBe(false);
     expect(result.current.notFound).toBe(false);
+    expect(result.current.canRetry).toBe(true);
   });
 
-  it('it sets notFound=true when API returns Order not found', async () => {
-    vi.useFakeTimers();
+  it('it sets notFound=true when RTKQ returns 404', () => {
     (
-      getPublicOrderStatus as unknown as ReturnType<typeof vi.fn>
-    ).mockRejectedValue(new Error('Order not found'));
+      useGetPublicOrderStatusQuery as unknown as ReturnType<typeof vi.fn>
+    ).mockReturnValue({
+      data: undefined,
+      error: { status: 404, data: null },
+      isLoading: false,
+      refetch: vi.fn(),
+    });
 
     const { result } = renderHook(() => useOrderStatus('9'));
-
-    await act(async () => {
-      await Promise.resolve();
-    });
 
     expect(result.current.notFound).toBe(true);
     expect(result.current.order).toBeNull();
     expect(result.current.loading).toBe(false);
+    expect(result.current.error).toBe('Order not found');
+    expect(result.current.canRetry).toBe(true);
   });
 
-  it('it polls every 10s', async () => {
-    vi.useFakeTimers();
+  it('it enables polling every 10s via RTKQ option', () => {
     (
-      getPublicOrderStatus as unknown as ReturnType<typeof vi.fn>
-    ).mockResolvedValue(makeOrder());
+      useGetPublicOrderStatusQuery as unknown as ReturnType<typeof vi.fn>
+    ).mockReturnValue({
+      data: makeOrder(),
+      error: undefined,
+      isLoading: false,
+      refetch: vi.fn(),
+    });
 
     renderHook(() => useOrderStatus('9'));
 
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    const initialCalls = (
-      getPublicOrderStatus as unknown as ReturnType<typeof vi.fn>
-    ).mock.calls.length;
-    expect(initialCalls).toBeGreaterThan(0);
-
-    await act(async () => {
-      vi.advanceTimersByTime(10_000);
-      await Promise.resolve();
-    });
-
-    const afterPollCalls = (
-      getPublicOrderStatus as unknown as ReturnType<typeof vi.fn>
-    ).mock.calls.length;
-    expect(afterPollCalls).toBeGreaterThan(initialCalls);
+    const [, options] = (
+      useGetPublicOrderStatusQuery as unknown as ReturnType<typeof vi.fn>
+    ).mock.calls[0] as [number, { pollingInterval?: number }];
+    expect(options.pollingInterval).toBe(10_000);
   });
 
-  it('it handleRetry triggers a refetch', async () => {
-    vi.useFakeTimers();
-    const mock = getPublicOrderStatus as unknown as ReturnType<typeof vi.fn>;
-    mock
-      .mockRejectedValueOnce(new Error('Order not found'))
-      .mockResolvedValueOnce(makeOrder());
+  it('it handleRetry triggers refetch', async () => {
+    const refetch = vi.fn();
+    (
+      useGetPublicOrderStatusQuery as unknown as ReturnType<typeof vi.fn>
+    ).mockReturnValue({
+      data: undefined,
+      error: { status: 404, data: null },
+      isLoading: false,
+      refetch,
+    });
 
     const { result } = renderHook(() => useOrderStatus('9'));
 
     await act(async () => {
-      await Promise.resolve();
-    });
-
-    expect(result.current.notFound).toBe(true);
-    const callsBeforeRetry = mock.mock.calls.length;
-
-    await act(async () => {
       result.current.handleRetry();
-      await Promise.resolve();
     });
 
-    expect(mock.mock.calls.length).toBeGreaterThan(callsBeforeRetry);
-    expect(result.current.notFound).toBe(false);
-    expect(result.current.order?.id).toBe(9);
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('it returns validation errors without querying when orderId is missing/invalid', () => {
+    (
+      useGetPublicOrderStatusQuery as unknown as ReturnType<typeof vi.fn>
+    ).mockReturnValue({
+      data: undefined,
+      error: undefined,
+      isLoading: false,
+      refetch: vi.fn(),
+    });
+
+    const missing = renderHook(() => useOrderStatus(undefined));
+    expect(missing.result.current.error).toBe('Order ID is missing');
+    expect(missing.result.current.canRetry).toBe(false);
+
+    const invalid = renderHook(() => useOrderStatus('abc'));
+    expect(invalid.result.current.error).toBe('Invalid order ID');
+    expect(invalid.result.current.canRetry).toBe(false);
   });
 });

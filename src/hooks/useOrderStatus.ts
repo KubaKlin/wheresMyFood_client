@@ -1,5 +1,7 @@
-import { useEffect, useState, useCallback } from 'react';
-import { getPublicOrderStatus } from '../api/public';
+import { useCallback, useMemo } from 'react';
+import { skipToken } from '@reduxjs/toolkit/query';
+import type { FetchBaseQueryError } from '@reduxjs/toolkit/query';
+import { useGetPublicOrderStatusQuery } from '../store/api/publicApi';
 import type { PublicOrderStatusResponse } from '../types';
 
 const POLLING_INTERVAL = 10000; // 10 seconds
@@ -9,97 +11,116 @@ type UseOrderStatusReturn = {
   loading: boolean;
   error: string | null;
   notFound: boolean;
+  canRetry: boolean;
   handleRetry: () => void;
+};
+
+const isFetchBaseQueryError = (
+  error: unknown,
+): error is FetchBaseQueryError => {
+  if (!error || typeof error !== 'object') {
+    return false;
+  }
+  return 'status' in error;
+};
+
+const parseErrorMessage = (error: unknown): string | null => {
+  if (!error) {
+    return null;
+  }
+
+  if (isFetchBaseQueryError(error)) {
+    if (error.status === 404) {
+      return 'Order not found';
+    }
+
+    const data = (error as FetchBaseQueryError).data;
+    if (typeof data === 'string' && data) {
+      return data;
+    }
+
+    if (data && typeof data === 'object' && 'message' in data) {
+      const message = (data as { message?: unknown }).message;
+      if (typeof message === 'string' && message) {
+        return message;
+      }
+      if (
+        Array.isArray(message) &&
+        message.every((m) => typeof m === 'string')
+      ) {
+        return message.join(', ');
+      }
+    }
+
+    return 'Request failed';
+  }
+
+  if (typeof error === 'object' && error && 'message' in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === 'string' && message) {
+      return message;
+    }
+  }
+
+  return 'Failed to fetch order status';
 };
 
 export const useOrderStatus = (
   orderId: string | undefined,
 ): UseOrderStatusReturn => {
-  const [order, setOrder] = useState<PublicOrderStatusResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [notFound, setNotFound] = useState(false);
-
-  const fetchOrderStatus = useCallback(
-    async (isInitialLoad = false) => {
-      if (!orderId) {
-        setError('Order ID is missing');
-        if (isInitialLoad) {
-          setLoading(false);
-        }
-        return;
-      }
-
-      try {
-        const orderIdNum = parseInt(orderId, 10);
-        if (isNaN(orderIdNum)) {
-          setError('Invalid order ID');
-          if (isInitialLoad) {
-            setLoading(false);
-          }
-          return;
-        }
-
-        const orderData = await getPublicOrderStatus(orderIdNum);
-        setOrder(orderData);
-        setError(null);
-        setNotFound(false);
-      } catch (err) {
-        const errorMessage =
-          err instanceof Error ? err.message : 'Failed to fetch order status';
-
-        // Only update error state on initial load or if we don't have order data
-        if (isInitialLoad || !order) {
-          setError(errorMessage);
-
-          if (errorMessage === 'Order not found') {
-            setNotFound(true);
-          }
-
-          if (isInitialLoad) {
-            setOrder(null);
-          }
-        }
-      } finally {
-        if (isInitialLoad) {
-          setLoading(false);
-        }
-      }
-    },
-    [orderId, order],
-  );
-
-  useEffect(() => {
+  const parsedOrderId = useMemo(() => {
     if (!orderId) {
-      setError('Order ID is missing');
-      setLoading(false);
-      return;
+      return { value: null, error: 'Order ID is missing' as const };
     }
 
-    fetchOrderStatus(true);
+    const orderIdNum = parseInt(orderId, 10);
+    if (Number.isNaN(orderIdNum)) {
+      return { value: null, error: 'Invalid order ID' as const };
+    }
 
-    const intervalId = setInterval(() => {
-      fetchOrderStatus(false);
-    }, POLLING_INTERVAL);
+    return { value: orderIdNum, error: null };
+  }, [orderId]);
 
-    // Cleanup on unmount
-    return () => {
-      clearInterval(intervalId);
-    };
-  }, [orderId, fetchOrderStatus]);
+  const shouldSkipQuery = parsedOrderId.value === null;
+  const queryArg = shouldSkipQuery ? skipToken : parsedOrderId.value;
+
+  const {
+    data,
+    error: queryError,
+    isLoading,
+    refetch,
+  } = useGetPublicOrderStatusQuery(queryArg, {
+    pollingInterval: POLLING_INTERVAL,
+    refetchOnFocus: true,
+    refetchOnReconnect: true,
+  });
+
+  const messageFromQueryError = useMemo(
+    () => parseErrorMessage(queryError),
+    [queryError],
+  );
+
+  const notFound =
+    !!queryError &&
+    !data &&
+    isFetchBaseQueryError(queryError) &&
+    queryError.status === 404;
+
+  const error = parsedOrderId.error ?? (!data ? messageFromQueryError : null);
 
   const handleRetry = useCallback(() => {
-    setLoading(true);
-    setError(null);
-    setNotFound(false);
-    fetchOrderStatus(true);
-  }, [fetchOrderStatus]);
+    if (shouldSkipQuery) {
+      return;
+    }
+    refetch();
+  }, [refetch, shouldSkipQuery]);
 
   return {
-    order,
-    loading,
+    order: data ?? null,
+    loading: shouldSkipQuery ? false : isLoading,
     error,
     notFound,
+    canRetry: !shouldSkipQuery,
     handleRetry,
   };
 };
